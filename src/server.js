@@ -19,13 +19,14 @@ app.get("/", (req, res) => {
     environment: APP_ENV,
     apiKeyConfigured: API_KEY !== "not-configured",
     status: "success",
-    version: "4.1.0"
+    version: "6.0.1",
+    release: "multi-environment-promotion"
   });
 });
 
 app.get("/health", (req, res) => {
   res.status(200).json({
-    status: "healthy",
+    status: "Ok",
     uptime: process.uptime()
   });
 });
