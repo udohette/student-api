@@ -19,8 +19,8 @@ app.get("/", (req, res) => {
     environment: APP_ENV,
     apiKeyConfigured: API_KEY !== "not-configured",
     status: "success",
-    version: "6.0.1",
-    release: "multi-environment-promotion"
+    version: "7.0.0",
+    release: "automated-eks-cicid"
   });
 });
 
