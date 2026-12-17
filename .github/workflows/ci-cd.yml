@@ -1,3 +1,4 @@
+
 name: Student API CI/CD
 
 on:
@@ -21,10 +22,10 @@ jobs:
 
     steps:
       - name: Check out code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: npm
@@ -32,14 +33,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run tests
+      - name: Run automated tests
         run: npm test
 
-      - name: Build Docker image
-        run: docker build --platform linux/amd64 -t student-api:${{ github.sha }} .
+      - name: Validate Docker build
+        run: |
+          docker build \
+            --platform linux/amd64 \
+            -t student-api:${{ github.sha }} .
 
   deploy:
-    name: Push Image to ECR
+    name: Publish and Deploy to EKS
     needs: ci
 
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -50,32 +54,13 @@ jobs:
       contents: read
       id-token: write
 
+    concurrency:
+      group: student-api-production
+      cancel-in-progress: false
+
     steps:
       - name: Check out code
-        uses: actions/checkout@v4
-
-      - name: Inspect OIDC claims
-        shell: bash
-        run: |
-          RESPONSE=$(curl -fsS \
-            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")
-
-          TOKEN=$(echo "$RESPONSE" | jq -er '.value')
-          echo "::add-mask::$TOKEN"
-
-          OIDC_TOKEN="$TOKEN" python3 - <<'PY'
-          import os
-          import json
-          import base64
-
-          payload = os.environ["OIDC_TOKEN"].split(".")[1]
-          payload += "=" * (-len(payload) % 4)
-          claims = json.loads(base64.urlsafe_b64decode(payload))
-
-          for key in ["iss", "aud", "sub", "repository", "repository_id", "repository_owner_id", "ref"]:
-              print(f"{key}: {claims.get(key)}")
-          PY
+        uses: actions/checkout@v5
 
       - name: Configure AWS credentials with OIDC
         uses: aws-actions/configure-aws-credentials@v6
@@ -91,7 +76,7 @@ jobs:
         id: ecr-login
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build and push immutable image
+      - name: Build and push image
         env:
           ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
           ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
@@ -99,7 +84,9 @@ jobs:
         run: |
           IMAGE_URI="$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
 
-          docker build --platform linux/amd64 -t "$IMAGE_URI" .
+          docker build \
+            --platform linux/amd64 \
+            -t "$IMAGE_URI" .
 
           docker push "$IMAGE_URI"
 
@@ -107,4 +94,87 @@ jobs:
 
       - name: Show published image
         run: echo "$IMAGE_URI"
+
+      - name: Configure kubectl for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --name "${{ vars.EKS_CLUSTER }}" \
+            --region "${{ vars.AWS_REGION }}"
+
+          kubectl config current-context
+
+          kubectl get deployments -n prod
+
+      - name: Install Kustomize
+        uses: imranismail/setup-kustomize@v2
+
+      - name: Prepare release configuration
+        run: |
+          cd k8s/overlays/eks-prod
+
+          kustomize edit set image \
+            "student-api=$IMAGE_URI"
+
+          kustomize build . > /tmp/student-api-release.yaml
+
+          grep -E 'image:|replicas:|namespace:' \
+            /tmp/student-api-release.yaml
+
+      - name: Deploy application to EKS
+        run: |
+          kubectl apply -f /tmp/student-api-release.yaml
+
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status \
+            deployment/student-api \
+            -n prod \
+            --timeout=300s
+
+      - name: Verify deployed image
+        run: |
+          RUNNING_IMAGE=$(kubectl get deployment student-api \
+            -n prod \
+            -o jsonpath='{.spec.template.spec.containers[0].image}')
+
+          echo "Expected image: $IMAGE_URI"
+          echo "Deployed image: $RUNNING_IMAGE"
+
+          test "$RUNNING_IMAGE" = "$IMAGE_URI"
+
+          kubectl get pods -n prod -o wide
+
+          kubectl get svc student-api-service -n prod
+
+      - name: Verify external application health
+        run: |
+          for attempt in {1..30}; do
+
+            LB_HOST=$(kubectl get svc student-api-service \
+              -n prod \
+              -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+
+            if [ -n "$LB_HOST" ]; then
+
+              echo "Testing http://$LB_HOST/health"
+
+              if curl --fail --silent --show-error \
+                --connect-timeout 5 \
+                --max-time 10 \
+                "http://$LB_HOST/health"; then
+
+                echo
+                echo "Application health check passed"
+                exit 0
+
+              fi
+            fi
+
+            echo "Attempt $attempt failed; retrying..."
+            sleep 10
+
+          done
+
+          echo "External health verification failed"
+          exit 1
 
