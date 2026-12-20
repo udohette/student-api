@@ -1,0 +1,11 @@
+apiVersion: v2
+
+name: student-api
+
+description: Helm chart for the Student API application on Kubernetes
+
+type: application
+
+version: 0.1.0
+
+appVersion: "6.0.1"

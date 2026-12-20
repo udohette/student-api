@@ -1,0 +1,8 @@
+replicaCount: 2
+
+app:
+  environment: staging
+  message: "Student API - Staging Environment"
+
+service:
+  type: ClusterIP

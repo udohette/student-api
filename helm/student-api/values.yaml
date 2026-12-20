@@ -1,0 +1,30 @@
+# xpose the service via gateway-api HTTPRoute
+# Requires Gateway API resources and suitable controller installed within the cluster
+# (see: https://gateway-api.sigs.k8s.io/guides/)
+replicaCount: 2
+
+image:
+  repository: 798822399530.dkr.ecr.eu-north-1.amazonaws.com/student-api
+  tag: "6.0.1"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: LoadBalancer
+  port: 80
+  targetPort: 3000
+
+app:
+  environment: production
+  message: "Student API running on Amazon EKS with Helm"
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+  limits:
+    cpu: 500m
+    memory: 256Mi
