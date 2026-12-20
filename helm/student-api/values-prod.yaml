@@ -1,0 +1,8 @@
+replicaCount: 3
+
+app:
+  environment: production
+  message: "Student API - Production Environment"
+
+service:
+  type: LoadBalancer

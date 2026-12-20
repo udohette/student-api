@@ -1,0 +1,8 @@
+replicaCount: 1
+
+app:
+  environment: development
+  message: "Student API - Development Environment"
+
+service:
+  type: ClusterIP
