@@ -109,6 +109,15 @@ jobs:
       - name: Show published image
         run: echo "$IMAGE_URI"
 
+      - name: Scan container image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: student-api:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          severity: 'CRITICAL'
+          ignore-unfixed: true
+
       - name: Configure kubectl for EKS
         run: |
           aws eks update-kubeconfig \
