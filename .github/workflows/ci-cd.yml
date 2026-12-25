@@ -102,21 +102,22 @@ jobs:
             --platform linux/amd64 \
             -t "$IMAGE_URI" .
 
-          docker push "$IMAGE_URI"
-
           echo "IMAGE_URI=$IMAGE_URI" >> "$GITHUB_ENV"
-
-      - name: Show published image
-        run: echo "$IMAGE_URI"
 
       - name: Scan container image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
-          image-ref: student-api:${{ github.sha }}
+          image-ref: ${{ env.IMAGE_URI }}
           format: table
           exit-code: '1'
           severity: 'CRITICAL'
           ignore-unfixed: true
+
+      - name: Push image to Amazon ECR
+        run: docker push "$IMAGE_URI"
+
+      - name: Show published image
+        run: echo "$IMAGE_URI"
 
       - name: Configure kubectl for EKS
         run: |
