@@ -32,6 +32,9 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Audit Production Dependencies
+        run: npm audit --omit=dev --audit-level=critical
+
       - name: Build Docker image
         run: |
           docker build \
